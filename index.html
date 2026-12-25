@@ -21,6 +21,18 @@ input{width:100%}
 #display{text-align:center;overflow-wrap:anywhere}
 #num{font-size:32px}#big{font-size:min(30vw,150px);font-weight:800;line-height:1.15}
 #list{list-style:none;padding:0;font-size:28px;text-align:left}
+body{min-height:100vh;background:linear-gradient(160deg,color-mix(in srgb,#7c3aed 22%,var(--bg)),var(--bg) 45%,color-mix(in srgb,#06b6d4 20%,var(--bg))) fixed}
+section{box-shadow:0 12px 32px #4c1d9533}
+button{font-weight:600;transition:transform .12s}
+button:active{transform:scale(.92)}
+.on,.main{background:linear-gradient(135deg,#6d28d9,#2563eb);border-color:transparent;box-shadow:0 6px 16px #4f46e566}
+#opts button:not(.on){border-width:2px;border-color:hsl(var(--h) 70% 50%);background:color-mix(in srgb,hsl(var(--h) 80% 50%) 14%,var(--card))}
+#display{margin-top:12px}
+#big{margin:12px 0;padding:24px 8px;border-radius:28px;color:#fff;background:linear-gradient(135deg,#6d28d9,#db2777);box-shadow:0 16px 40px #db277755}
+#big.pop{animation:pop .5s ease-out}
+@keyframes pop{0%{transform:scale(.7);opacity:.3}70%{transform:scale(1.06)}100%{transform:scale(1)}}
+#list li{background:var(--card);border-radius:14px;padding:8px 16px;margin:8px 0;border-left:6px solid #7c3aed}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -58,6 +70,7 @@ let answers = {}, last = null, channel, sender, live = false, instant = true, ro
 for (const v of ["A","B","C","D","E","True","False","Yes","No"]) {
   const b = document.createElement("button");
   b.textContent = v;
+  b.style.setProperty("--h", $("opts").children.length * 40);
   b.onclick = () => { $("text").value = v; mark(); if (instant) publish(); };
   $("opts").append(b);
 }
@@ -67,7 +80,14 @@ const status = () => say(live ? "🟢 Live, " + screens + " screen(s), room " + 
 
 function show() {
   $("num").textContent = last ? "Question " + last : "";
-  $("big").textContent = (last && answers[last]) || "Waiting";
+  const text = (last && answers[last]) || "Waiting";
+  if ($("big").textContent !== text) {
+    $("big").classList.remove("pop");
+    void $("big").offsetWidth;
+    $("big").classList.add("pop");
+    navigator.vibrate?.(80);
+  }
+  $("big").textContent = text;
   $("big").style.fontSize = $("big").textContent.length > 7 ? "48px" : "";
   $("list").replaceChildren(...Object.keys(answers).sort((a, b) => a - b).map(n => {
     const li = document.createElement("li");
