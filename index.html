@@ -51,6 +51,12 @@ pre{text-align:left;white-space:pre;overflow-x:auto;margin:8px 0;padding:12px;bo
 #panel.wide-code>div+div{border-left:0;border-top:1px solid var(--line)}
 #panel.wide-code #big{font-size:16px;font-weight:400}
 #display{padding:14px}
+#panel{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+#panel>div{container-type:inline-size;padding:12px 6px}
+#panel #num,#panel #big{font-size:max(28px,min(28vw,140px,calc(140cqi / var(--len,1))))}
+#panel.wide-code #big{font-size:16px}
+body:has(#display:not([hidden])){max-width:900px}
+@media(orientation:landscape){#panel>div{min-height:55vh}}
 </style>
 </head>
 <body>
@@ -111,7 +117,8 @@ function show() {
     const big = $("big");
     big.replaceChildren();
     fill(big, a || "Waiting");
-    big.style.setProperty("font-size", !a?.code && big.textContent.length > 3 ? "32px" : "", "important");
+    big.style.setProperty("--len", Math.max(1, big.textContent.length));
+    $("num").style.setProperty("--len", $("num").textContent.length);
   }
   $("list").replaceChildren(...Object.keys(answers).sort((x, y) => x - y).map(n => {
     const li = document.createElement("li");
