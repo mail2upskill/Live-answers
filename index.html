@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live answers</title>
+<style>
+:root{color-scheme:light dark}
+body{font:18px system-ui,sans-serif;max-width:480px;margin:0 auto;padding:16px}
+button,input{font:inherit;padding:12px;margin:4px 0;border:2px solid #0b7a63;border-radius:8px}
+button{background:#0b7a63;color:#fff}
+input{box-sizing:border-box;width:100%}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#latest{font-size:18vw;font-weight:700;text-align:center;overflow-wrap:anywhere;margin:24px 0}
+@media(min-width:480px){#latest{font-size:86px}}
+#list{font-size:32px;padding:0;list-style:none;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<p id="status">Choose your screen</p>
+
+<div id="home">
+  <input id="room" placeholder="Room code (make one up)" autocapitalize="none">
+  <div class="row"><button id="asSender">I will send</button><button id="asViewer">I will view</button></div>
+</div>
+
+<div id="sender" hidden>
+  <label>Question number <input id="q" type="number" min="1" value="1" inputmode="numeric"></label>
+  <div class="row"><button class="opt">A</button><button class="opt">B</button><button class="opt">C</button><button class="opt">D</button></div>
+  <input id="text" placeholder="Or type another answer" maxlength="200">
+  <button id="sendText">Send text</button>
+  <button id="clear">Clear all</button>
+</div>
+
+<div id="latest"></div>
+<ul id="list"></ul>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL = "https://xmuauitesnheldoytnqt.supabase.co";
+const SUPABASE_KEY = "sb_publishable_5xeYSk0SEw19Y4DMVbyZSg_2NuXLKK2";
+
+const $ = id => document.getElementById(id);
+const say = t => $("status").textContent = t;
+let answers = {}, last = null, channel, isSender, live = false;
+
+function show() {
+  $("latest").textContent = last && answers[last] ? last + ": " + answers[last] : "";
+  $("list").replaceChildren(...Object.keys(answers).sort((a, b) => a - b).map(n => {
+    const li = document.createElement("li");
+    li.textContent = n + ": " + answers[n];
+    return li;
+  }));
+}
+
+function push() {
+  show();
+  if (isSender) try { localStorage.setItem("answers-" + channel.topic, JSON.stringify({ answers, last })); } catch {}
+  if (live) channel.send({ type: "broadcast", event: "state", payload: { answers, last } });
+}
+
+function join(sender) {
+  const room = $("room").value.trim().toLowerCase();
+  if (!room) return say("Enter a room code first.");
+  if (SUPABASE_URL.startsWith("PASTE")) return say("Add your Supabase URL and key in the file.");
+  isSender = sender;
+  channel = supabase.createClient(SUPABASE_URL, SUPABASE_KEY).channel("room-" + room);
+  if (sender) try {
+    const saved = JSON.parse(localStorage.getItem("answers-" + channel.topic));
+    if (saved) ({ answers, last } = saved);
+  } catch {}
+  $("home").hidden = true;
+  $("sender").hidden = !sender;
+  show();
+  channel
+    .on("broadcast", { event: "state" }, ({ payload }) => {
+      if (!isSender) { ({ answers, last } = payload); show(); }
+    })
+    .on("broadcast", { event: "hello" }, () => { if (isSender) push(); })
+    .subscribe(status => {
+      live = status === "SUBSCRIBED";
+      say(live ? "Connected to room: " + room : "Connecting…");
+      if (!live) return;
+      if (isSender) push();
+      else channel.send({ type: "broadcast", event: "hello", payload: {} });
+    });
+}
+
+function answer(value) {
+  const n = $("q").value;
+  if (!n || !value) return;
+  answers[n] = value;
+  last = n;
+  push();
+  $("q").value = Number(n) + 1;
+  $("text").value = "";
+}
+
+$("asSender").onclick = () => join(true);
+$("asViewer").onclick = () => join(false);
+document.querySelectorAll(".opt").forEach(b => b.onclick = () => answer(b.textContent));
+$("sendText").onclick = () => answer($("text").value.trim());
+$("clear").onclick = () => { answers = {}; last = null; $("q").value = 1; push(); };
+</script>
+</body>
+</html>
