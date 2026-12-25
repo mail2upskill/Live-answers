@@ -5,35 +5,46 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Live answers</title>
 <style>
-:root{color-scheme:light dark}
-body{font:18px system-ui,sans-serif;max-width:480px;margin:0 auto;padding:16px}
-button,input{font:inherit;padding:12px;margin:4px 0;border:2px solid #0b7a63;border-radius:8px}
-button{background:#0b7a63;color:#fff}
-input{box-sizing:border-box;width:100%}
+:root{color-scheme:light dark;--bg:#f5f6f8;--card:#fff;--ink:#0f1720;--line:#d5d9e0;--blue:#1d4fd8}
+@media(prefers-color-scheme:dark){:root{--bg:#10141b;--card:#1a2029;--ink:#eef1f6;--line:#343d4b;--blue:#3b6ef0}}
+body{margin:0 auto;max-width:480px;padding:16px;background:var(--bg);color:var(--ink);font:18px system-ui,sans-serif}
+[hidden]{display:none!important}
+section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px}
+h2{font-size:18px;margin:20px 0 8px}
+button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;box-sizing:border-box;min-width:0}
+input{width:100%}
+.on,.main{background:var(--blue);border-color:var(--blue);color:#fff}
 .row{display:flex;gap:8px}.row>*{flex:1}
-#latest{font-size:18vw;font-weight:700;text-align:center;overflow-wrap:anywhere;margin:24px 0}
-@media(min-width:480px){#latest{font-size:86px}}
-#list{font-size:32px;padding:0;list-style:none;overflow-wrap:anywhere}
+.step input{flex:3;text-align:center;font-size:26px;font-weight:700}
+#opts{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}
+.main,#open,#clear{width:100%;margin-top:16px}
+#display{text-align:center;overflow-wrap:anywhere}
+#num{font-size:32px}#big{font-size:min(30vw,150px);font-weight:800;line-height:1.15}
+#list{list-style:none;padding:0;font-size:28px;text-align:left}
 </style>
 </head>
 <body>
-<p id="status">Choose your screen</p>
+<p id="status">Enter a room code</p>
 
-<div id="home">
-  <input id="room" placeholder="Room code (make one up)" autocapitalize="none">
-  <div class="row"><button id="asSender">I will send</button><button id="asViewer">I will view</button></div>
-</div>
+<section id="home">
+  <input id="room" placeholder="Room code, e.g. blue-tiger-4821" autocapitalize="none">
+  <button class="main" id="asSender">Control screen</button>
+  <button id="open">Display screen</button>
+</section>
 
-<div id="sender" hidden>
-  <label>Question number <input id="q" type="number" min="1" value="1" inputmode="numeric"></label>
-  <div class="row"><button class="opt">A</button><button class="opt">B</button><button class="opt">C</button><button class="opt">D</button></div>
-  <input id="text" placeholder="Or type another answer" maxlength="200">
-  <button id="sendText">Send text</button>
-  <button id="clear">Clear all</button>
-</div>
+<section id="sender" hidden>
+  <h2>Sync mode</h2>
+  <div class="row"><button id="instant" class="on">Instant sync</button><button id="stage">Stage and push</button></div>
+  <h2>Question number</h2>
+  <div class="row step"><button id="minus">−</button><input id="q" type="number" min="1" value="1" inputmode="numeric"><button id="plus">+</button></div>
+  <h2>Answer</h2>
+  <input id="text" maxlength="120">
+  <div id="opts"></div>
+  <button class="main" id="update">Update display</button>
+  <button id="clear">Clear all answers</button>
+</section>
 
-<div id="latest"></div>
-<ul id="list"></ul>
+<div id="display" hidden><div id="num"></div><div id="big">Waiting</div><ul id="list"></ul></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
 <script>
@@ -42,10 +53,22 @@ const SUPABASE_KEY = "sb_publishable_5xeYSk0SEw19Y4DMVbyZSg_2NuXLKK2";
 
 const $ = id => document.getElementById(id);
 const say = t => $("status").textContent = t;
-let answers = {}, last = null, channel, isSender, live = false;
+let answers = {}, last = null, channel, sender, live = false, instant = true, room, screens = 1;
+
+for (const v of ["A","B","C","D","E","True","False","Yes","No"]) {
+  const b = document.createElement("button");
+  b.textContent = v;
+  b.onclick = () => { $("text").value = v; mark(); if (instant) publish(); };
+  $("opts").append(b);
+}
+
+const mark = () => [...$("opts").children].forEach(b => b.className = b.textContent === $("text").value ? "on" : "");
+const status = () => say(live ? "🟢 Live, " + screens + " screen(s), room " + room : "Connecting…");
 
 function show() {
-  $("latest").textContent = last && answers[last] ? last + ": " + answers[last] : "";
+  $("num").textContent = last ? "Question " + last : "";
+  $("big").textContent = (last && answers[last]) || "Waiting";
+  $("big").style.fontSize = $("big").textContent.length > 7 ? "48px" : "";
   $("list").replaceChildren(...Object.keys(answers).sort((a, b) => a - b).map(n => {
     const li = document.createElement("li");
     li.textContent = n + ": " + answers[n];
@@ -53,54 +76,73 @@ function show() {
   }));
 }
 
-function push() {
-  show();
-  if (isSender) try { localStorage.setItem("answers-" + channel.topic, JSON.stringify({ answers, last })); } catch {}
+function send() {
   if (live) channel.send({ type: "broadcast", event: "state", payload: { answers, last } });
 }
 
-function join(sender) {
-  const room = $("room").value.trim().toLowerCase();
+function save() {
+  try { localStorage.setItem("answers-" + room, JSON.stringify({ answers, last })); } catch {}
+}
+
+function publish() {
+  const n = $("q").value, v = $("text").value.trim();
+  if (!n) return;
+  if (v) answers[n] = v; else delete answers[n];
+  last = n;
+  save();
+  send();
+}
+
+function pick(n) {
+  $("q").value = Math.max(1, n);
+  $("text").value = answers[$("q").value] || "";
+  mark();
+}
+
+function setMode(on) {
+  instant = on;
+  $("instant").className = on ? "on" : "";
+  $("stage").className = on ? "" : "on";
+  $("update").hidden = on;
+}
+
+function join(isSender) {
+  room = $("room").value.trim().toLowerCase();
   if (!room) return say("Enter a room code first.");
-  if (SUPABASE_URL.startsWith("PASTE")) return say("Add your Supabase URL and key in the file.");
-  isSender = sender;
-  channel = supabase.createClient(SUPABASE_URL, SUPABASE_KEY).channel("room-" + room);
+  sender = isSender;
   if (sender) try {
-    const saved = JSON.parse(localStorage.getItem("answers-" + channel.topic));
-    if (saved) ({ answers, last } = saved);
+    const s = JSON.parse(localStorage.getItem("answers-" + room));
+    if (s) ({ answers, last } = s);
   } catch {}
   $("home").hidden = true;
   $("sender").hidden = !sender;
-  show();
+  $("display").hidden = sender;
+  if (sender) { setMode(true); pick(Number(last) || 1); }
+  channel = supabase.createClient(SUPABASE_URL, SUPABASE_KEY).channel("room-" + room);
   channel
-    .on("broadcast", { event: "state" }, ({ payload }) => {
-      if (!isSender) { ({ answers, last } = payload); show(); }
-    })
-    .on("broadcast", { event: "hello" }, () => { if (isSender) push(); })
-    .subscribe(status => {
-      live = status === "SUBSCRIBED";
-      say(live ? "Connected to room: " + room : "Connecting…");
+    .on("broadcast", { event: "state" }, ({ payload }) => { if (!sender) { ({ answers, last } = payload); show(); } })
+    .on("broadcast", { event: "hello" }, () => { if (sender) send(); })
+    .on("presence", { event: "sync" }, () => { screens = Object.keys(channel.presenceState()).length; status(); })
+    .subscribe(s => {
+      live = s === "SUBSCRIBED";
+      status();
       if (!live) return;
-      if (isSender) push();
+      channel.track({});
+      if (sender) send();
       else channel.send({ type: "broadcast", event: "hello", payload: {} });
     });
 }
 
-function answer(value) {
-  const n = $("q").value;
-  if (!n || !value) return;
-  answers[n] = value;
-  last = n;
-  push();
-  $("q").value = Number(n) + 1;
-  $("text").value = "";
-}
-
 $("asSender").onclick = () => join(true);
-$("asViewer").onclick = () => join(false);
-document.querySelectorAll(".opt").forEach(b => b.onclick = () => answer(b.textContent));
-$("sendText").onclick = () => answer($("text").value.trim());
-$("clear").onclick = () => { answers = {}; last = null; $("q").value = 1; push(); };
+$("open").onclick = () => join(false);
+$("instant").onclick = () => { setMode(true); publish(); };
+$("stage").onclick = () => setMode(false);
+$("minus").onclick = () => pick(Number($("q").value) - 1);
+$("plus").onclick = () => pick(Number($("q").value) + 1);
+$("q").onchange = () => pick(Number($("q").value) || 1);
+$("text").oninput = () => { mark(); if (instant) publish(); };
+$("update").onclick = publish;
+$("clear").onclick = () => { answers = {}; last = null; pick(1); save(); send(); };
 </script>
 </body>
 </html>
