@@ -56,6 +56,7 @@ pre{text-align:left;white-space:pre;overflow-x:auto;margin:8px 0;padding:12px;bo
   <h2>Question number</h2>
   <div class="row step"><button id="minus">−</button><input id="q" type="number" min="1" value="1" inputmode="numeric"><button id="plus">+</button></div>
   <h2>Answer</h2>
+  <p id="sent"></p>
   <textarea id="text" rows="2" maxlength="120"></textarea>
   <button class="wide" id="codeBtn">Java code: off</button>
   <div id="opts"></div>
@@ -119,11 +120,13 @@ function publish() {
   if (!n) return;
   if (v) answers[n] = v; else delete answers[n];
   last = n;
+  $("sent").textContent = v ? "Sent question " + n + ": " + (v.code ? "Java code" : v) : "Removed question " + n;
   save();
   send();
 }
 
 function pick(n) {
+  clearTimeout(timer);
   $("q").value = Math.max(1, n);
   const a = answers[$("q").value];
   setCode(Boolean(a?.code));
@@ -148,7 +151,11 @@ function fill(el, a) {
   pre.textContent = a.code;
   el.append(pre);
 }
-function next() { if (auto) pick(Number($("q").value) + 1); }
+let timer;
+function next() {
+  clearTimeout(timer);
+  if (auto) timer = setTimeout(() => pick(Number($("q").value) + 1), 900);
+}
 
 function setMode(on) {
   instant = on;
